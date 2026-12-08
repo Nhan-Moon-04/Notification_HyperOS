@@ -1,0 +1,22 @@
+# Android / Gradle build outputs & caches
+**/build/
+**/.gradle/
+**/.cxx/
+**/captures/
+.externalNativeBuild/
+
+# Local machine config (SDK path, keys, secrets)
+**/local.properties
+*.jks
+*.keystore
+
+# IDE & OS metadata
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+*.hprof
+*.log
+.DS_Store
+Thumbs.db
