@@ -56,6 +56,7 @@ fun AppListScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when {
+                            state.showingAllInstalled && state.showHiddenSystemPackages -> "Toàn bộ gói hệ thống"
                             state.showingAllInstalled -> "Tất cả ứng dụng"
                             state.activePreset != null -> state.activePreset!!.label
                             else -> "Ứng dụng đề xuất"
@@ -139,11 +140,18 @@ fun AppListScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // ── Preset Chips
+            // ── Category Chips ("Tất cả" FIRST lists every app on the phone!)
             LazyRow(
                 contentPadding = PaddingValues(horizontal = hPad),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                item {
+                    CategoryChip(
+                        label = "Tất cả",
+                        selected = state.showingAllInstalled && !state.showHiddenSystemPackages,
+                        onClick = { vm.showAllInstalledApps(includeHiddenSystem = false) },
+                    )
+                }
                 item {
                     CategoryChip(
                         label = "Đề xuất",
@@ -160,9 +168,9 @@ fun AppListScreen(
                 }
                 item {
                     CategoryChip(
-                        label = "Tất cả máy",
-                        selected = state.showingAllInstalled,
-                        onClick = { vm.showAllInstalledApps() },
+                        label = "Gói hệ thống ẩn",
+                        selected = state.showingAllInstalled && state.showHiddenSystemPackages,
+                        onClick = { vm.toggleHiddenSystemPackages() },
                     )
                 }
             }

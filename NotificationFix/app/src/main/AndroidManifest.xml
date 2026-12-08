@@ -21,6 +21,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Sleep Timer: Floating Dynamic Island overlay, Android 16/17 Promoted Live Update & foreground fallback -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <application
         android:name=".NotificationFixApp"
@@ -81,6 +86,43 @@
         <!-- Battery-Aware Backup Watchdog Alarm -->
         <receiver
             android:name=".domain.WatchdogAlarmReceiver"
+            android:exported="false"
+            android:enabled="true" />
+
+        <!-- Compact Translucent Sleep Timer Popup (floats smoothly over Spotify / TikTok) -->
+        <activity
+            android:name=".ui.SleepTimerPopupActivity"
+            android:exported="false"
+            android:theme="@style/Theme.NotificationFix.Popup"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Quick Settings Tile ("Hẹn giờ ngủ") -->
+        <service
+            android:name=".domain.SleepTimerTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_sleep"
+            android:label="Hẹn giờ ngủ"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- Zero-Screen-Off-Battery Floating Dynamic Island Pill -->
+        <service
+            android:name=".domain.DynamicIslandOverlayService"
+            android:exported="false" />
+
+        <!-- Sleep Timer Exact Alarm & Notification Quick Actions Receiver -->
+        <receiver
+            android:name=".domain.SleepTimerReceiver"
             android:exported="false"
             android:enabled="true" />
 

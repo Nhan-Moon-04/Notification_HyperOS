@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Crescent moon -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12.3,3.1c-0.3,0 -0.6,0.1 -0.8,0.4c-0.2,0.3 -0.2,0.6 0,0.9c0.8,1.2 1.2,2.6 1.2,4.1c0,4 -3.2,7.2 -7.2,7.2c-0.8,0 -1.6,-0.1 -2.3,-0.4c-0.3,-0.1 -0.7,0 -0.9,0.2c-0.2,0.3 -0.3,0.6 -0.1,0.9C3.6,19.2 6.6,21 10,21c5,0 9,-4 9,-9C19,7.4 16.2,3.7 12.3,3.1z" />
+    <!-- Small sleep star accent -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M18.5,3L19.2,4.8L21,5.5L19.2,6.2L18.5,8L17.8,6.2L16,5.5L17.8,4.8Z" />
+</vector>

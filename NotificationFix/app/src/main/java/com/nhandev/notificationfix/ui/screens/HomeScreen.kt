@@ -1,5 +1,7 @@
 package com.nhandev.notificationfix.ui.screens
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,24 +18,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nhandev.notificationfix.domain.OemSettingsNavigator
+import com.nhandev.notificationfix.domain.SleepTimerManager
+import com.nhandev.notificationfix.domain.SleepTimerState
 import com.nhandev.notificationfix.domain.model.ALL_PRESETS
 import com.nhandev.notificationfix.domain.model.AppPreset
 import com.nhandev.notificationfix.domain.model.PrivilegeMode
 import com.nhandev.notificationfix.domain.model.ThemePreference
 import com.nhandev.notificationfix.domain.model.WatchdogProfile
+import com.nhandev.notificationfix.ui.SleepTimerPopupActivity
+import com.nhandev.notificationfix.ui.components.AppIconImage
 import com.nhandev.notificationfix.ui.components.SectionCard
 import com.nhandev.notificationfix.ui.components.StatusPill
 import com.nhandev.notificationfix.ui.components.ThemeCycleButton
 import com.nhandev.notificationfix.ui.theme.LocalAppColors
 import com.nhandev.notificationfix.viewmodel.AppListUiState
 import com.nhandev.notificationfix.viewmodel.AppListViewModel
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,6 +59,7 @@ fun HomeScreen(
     val state by vm.uiState.collectAsState()
     val themePref by vm.themePreference.collectAsState()
     val watchdogProfile by vm.watchdogProfile.collectAsState()
+    val sleepTimerState by vm.sleepTimerState.collectAsState()
     val colors = LocalAppColors.current
     val context = LocalContext.current
 
@@ -234,6 +246,28 @@ fun HomeScreen(
                 onToggleWatcher = { vm.toggleWatcherService(it) },
                 onEnableImmunity = { vm.enableSelfImmunityAndBankMode() },
                 onOpenSettings = onNavigateToSettings,
+            )
+        }
+
+        // ── Sleep Timer, Quick Settings Toggle & Dynamic Island Card
+        item {
+            SleepTimerHomeCard(
+                timerState = sleepTimerState,
+                onOpenPopup = {
+                    context.startActivity(
+                        Intent(context, SleepTimerPopupActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        }
+                    )
+                },
+                onAddQuickTile = {
+                    OemSettingsNavigator.requestAddSleepTile(context) { feedback ->
+                        vm.showInfoBanner(feedback)
+                    }
+                },
+                onAddFiveMinutes = { vm.addSleepMinutes(5) },
+                onCancelTimer = { vm.cancelSleepTimer() },
+                onOpenOverlaySettings = { OemSettingsNavigator.openOverlayPermission(context) },
             )
         }
 
@@ -782,6 +816,253 @@ private fun GuardianAndBatteryCard(
                 Icon(Icons.Rounded.Tune, null, modifier = Modifier.size(16.dp), tint = colors.textPrimary)
                 Spacer(Modifier.width(4.dp))
                 Text("Tùy chỉnh", fontSize = 12.5.sp, color = colors.textPrimary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SleepTimerHomeCard(
+    timerState: SleepTimerState,
+    onOpenPopup: () -> Unit,
+    onAddQuickTile: () -> Unit,
+    onAddFiveMinutes: () -> Unit,
+    onCancelTimer: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canOverlay = Settings.canDrawOverlays(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    var nowMs by remember(timerState.endTimeMillis) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(timerState.isActive, timerState.endTimeMillis) {
+        while (timerState.isActive) {
+            nowMs = System.currentTimeMillis()
+            if (nowMs >= timerState.endTimeMillis) break
+            delay(1000L)
+        }
+    }
+
+    SectionCard(
+        borderColor = if (timerState.isActive) colors.primary.copy(alpha = 0.55f) else colors.border,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.primarySoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bedtime,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                Column {
+                    Text(
+                        text = "Hẹn giờ ngủ & Dynamic Island",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = if (timerState.isActive) {
+                            "Đang khóa vào ${timerState.targetLabel}"
+                        } else {
+                            "Nút Toggle nhanh · Tự tắt Spotify / TikTok"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 12.sp,
+                        color = colors.textSecondary,
+                    )
+                }
+            }
+            StatusPill(
+                text = if (timerState.isActive) {
+                    SleepTimerManager.formatCountdown(timerState.remainingMillis(nowMs))
+                } else {
+                    "Sẵn sàng"
+                },
+                tint = if (timerState.isActive) colors.primary else colors.textSecondary,
+                background = if (timerState.isActive) colors.primarySoft else colors.cardSubtle,
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        if (timerState.isActive) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.cardSubtle)
+                    .clickable { onOpenPopup() }
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                AppIconImage(packageName = timerState.targetPackage, drawable = null, size = 34.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = timerState.targetLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { timerState.progress(nowMs) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(CircleShape),
+                        color = colors.primary,
+                        trackColor = colors.border,
+                        strokeCap = StrokeCap.Round,
+                    )
+                }
+                Text(
+                    text = SleepTimerManager.formatCountdown(timerState.remainingMillis(nowMs)),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = colors.primary,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onAddFiveMinutes,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("+5 phút", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+                FilledTonalButton(
+                    onClick = onOpenPopup,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.primarySoft,
+                        contentColor = colors.primary,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                ) {
+                    Text("Điều khiển", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
+                FilledTonalButton(
+                    onClick = onCancelTimer,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.dangerSoft,
+                        contentColor = colors.danger,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Text("Hủy", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
+            }
+        } else {
+            Text(
+                text = "Kéo Thanh điều khiển để hẹn tắt ứng dụng đang nghe nhạc (10p, 30p, 1h, 2h hoặc tùy chọn phút). Chỉ đóng đúng app đã chọn dù bạn chuyển sang app khác.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+            )
+
+            if (!canOverlay) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.warnSoft)
+                        .clickable { onOpenOverlaySettings() }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Bật quyền hiển thị trên app khác để dùng Dynamic Island",
+                        fontSize = 11.5.sp,
+                        color = colors.warn,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "Bật ngay",
+                        fontSize = 11.5.sp,
+                        color = colors.warn,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onOpenPopup,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.primarySoft,
+                        contentColor = colors.primary,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                ) {
+                    Icon(Icons.Rounded.Timer, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Mở hẹn giờ", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                }
+                OutlinedButton(
+                    onClick = onAddQuickTile,
+                    modifier = Modifier.weight(1.15f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.border),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                ) {
+                    Icon(Icons.Rounded.AddToQueue, null, modifier = Modifier.size(16.dp), tint = colors.textPrimary)
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Thêm nút Toggle",
+                        fontSize = 12.5.sp,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

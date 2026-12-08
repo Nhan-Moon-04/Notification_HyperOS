@@ -7,6 +7,7 @@ import com.nhandev.notificationfix.AppContainer
 import com.nhandev.notificationfix.domain.DeviceProfile
 import com.nhandev.notificationfix.domain.FixEngine
 import com.nhandev.notificationfix.domain.MilletWatcherService
+import com.nhandev.notificationfix.domain.SleepTimerState
 import com.nhandev.notificationfix.domain.WatchdogAlarmReceiver
 import com.nhandev.notificationfix.domain.model.AppInfo
 import com.nhandev.notificationfix.domain.model.AppPreset
@@ -27,7 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class AppStatusFilter(val label: String) {
-    ALL("Tất cả"),
+    ALL("Mọi trạng thái"),
     UNFIXED("Cần tối ưu"),
     FIXED("Đã bảo vệ"),
 }
@@ -38,7 +39,8 @@ data class AppListUiState(
     val selectedPkgs: Set<String> = emptySet(),
     val searchQuery: String = "",
     val activePreset: AppPreset? = null,
-    val showingAllInstalled: Boolean = false,
+    val showingAllInstalled: Boolean = true,
+    val showHiddenSystemPackages: Boolean = false,
     val statusFilter: AppStatusFilter = AppStatusFilter.ALL,
     val isLoading: Boolean = true,
     val isFixing: Boolean = false,
@@ -81,6 +83,7 @@ class AppListViewModel(
 
     val themePreference: StateFlow<ThemePreference> = prefs.themeFlow
     val watchdogProfile: StateFlow<WatchdogProfile> = prefs.watchdogProfileFlow
+    val sleepTimerState: StateFlow<SleepTimerState> = container.sleepTimerManager.state
 
     val filteredApps: StateFlow<List<AppInfo>> = combine(_uiState) { states ->
         val s = states[0]
@@ -114,7 +117,7 @@ class AppListViewModel(
                 val privilege = shell.detectMode()
                 val profile = fixEngine.getDeviceProfile(forceRefresh = true)
                 val apps = when {
-                    _uiState.value.showingAllInstalled -> scanner.getAllApps()
+                    _uiState.value.showingAllInstalled -> scanner.getAllApps(_uiState.value.showHiddenSystemPackages)
                     _uiState.value.activePreset != null -> scanner.getPresetApps(_uiState.value.activePreset!!)
                     else -> scanner.getRecommendedApps()
                 }
@@ -204,6 +207,37 @@ class AppListViewModel(
         _uiState.value = _uiState.value.copy(bannerMessage = null)
     }
 
+    fun showInfoBanner(message: String, isError: Boolean = false) {
+        showBanner(message, isError)
+    }
+
+    // ── Sleep Timer Quick Controls ───────────────────────────────────────────
+
+    fun addSleepMinutes(extraMinutes: Int = 5) {
+        val updated = container.sleepTimerManager.addMinutes(extraMinutes)
+        if (updated != null) {
+            showBanner("Đã cộng thêm +$extraMinutes phút cho ${updated.targetLabel}")
+        }
+    }
+
+    fun cancelSleepTimer() {
+        container.sleepTimerManager.cancelTimer()
+        _uiState.value = _uiState.value.copy(fixLogs = prefs.loadLogs())
+        showBanner("Đã hủy hẹn giờ ngủ")
+    }
+
+    fun stopSleepTargetNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            container.sleepTimerManager.expireAndKillTarget(manualNow = true)
+            _uiState.value = _uiState.value.copy(fixLogs = prefs.loadLogs())
+            showBanner("Đã dừng phát và đóng ứng dụng hẹn ngủ")
+        }
+    }
+
+    fun setDynamicIslandEnabled(enabled: Boolean) {
+        container.sleepTimerManager.setDynamicIslandEnabled(enabled)
+    }
+
     private fun showBanner(message: String, isError: Boolean = false) {
         _uiState.value = _uiState.value.copy(bannerMessage = message, bannerIsError = isError)
     }
@@ -250,16 +284,17 @@ class AppListViewModel(
         }
     }
 
-    fun showAllInstalledApps() {
+    fun showAllInstalledApps(includeHiddenSystem: Boolean = _uiState.value.showHiddenSystemPackages) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 activePreset = null,
                 showingAllInstalled = true,
+                showHiddenSystemPackages = includeHiddenSystem,
                 isLoading = true,
                 selectedPkgs = emptySet(),
             )
             withContext(Dispatchers.IO) {
-                val apps = scanner.getAllApps()
+                val apps = scanner.getAllApps(includeHiddenSystem = includeHiddenSystem)
                 val statuses = checker.checkApps(apps.map { it.packageName })
                 _uiState.value = _uiState.value.copy(
                     allApps = apps,
@@ -268,6 +303,10 @@ class AppListViewModel(
                 )
             }
         }
+    }
+
+    fun toggleHiddenSystemPackages() {
+        showAllInstalledApps(includeHiddenSystem = !_uiState.value.showHiddenSystemPackages)
     }
 
     fun toggleSelection(pkg: String) {

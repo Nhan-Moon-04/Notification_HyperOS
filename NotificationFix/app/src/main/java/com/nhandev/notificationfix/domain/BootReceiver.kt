@@ -25,7 +25,9 @@ class BootReceiver : BroadcastReceiver() {
             "com.htc.intent.action.QUICKBOOT_POWERON",
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_USER_PRESENT -> {
-                val prefs = NotificationFixApp.from(context).container.prefs
+                val container = NotificationFixApp.from(context).container
+                container.sleepTimerManager.restoreIfActive()
+                val prefs = container.prefs
                 if (!prefs.isWatcherEnabled) return
                 Log.i(TAG, "Boot/unlock trigger ($action) -> starting NotificationGuardian")
                 MilletWatcherService.start(context, maintenancePing = true)

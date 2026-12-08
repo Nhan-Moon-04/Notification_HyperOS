@@ -10,6 +10,7 @@ import com.nhandev.notificationfix.domain.MilletWatcherService
 import com.nhandev.notificationfix.domain.RootHelper
 import com.nhandev.notificationfix.domain.ShellExecutor
 import com.nhandev.notificationfix.domain.ShizukuHelper
+import com.nhandev.notificationfix.domain.SleepTimerManager
 import com.nhandev.notificationfix.domain.StatusChecker
 import com.nhandev.notificationfix.domain.WatchdogAlarmReceiver
 import com.topjohnwu.superuser.Shell
@@ -28,6 +29,7 @@ class AppContainer(context: Context) {
     val fixEngine: FixEngine = FixEngine(appContext, shell, deviceProfileManager, prefs)
     val statusChecker: StatusChecker = StatusChecker(appContext, shell, fixEngine, prefs)
     val appScanner: AppScanner = AppScanner(appContext)
+    val sleepTimerManager: SleepTimerManager = SleepTimerManager(appContext, shell, prefs)
 }
 
 class NotificationFixApp : Application() {
@@ -51,6 +53,7 @@ class NotificationFixApp : Application() {
         )
 
         container = AppContainer(this)
+        container.sleepTimerManager.restoreIfActive()
 
         if (container.prefs.isWatcherEnabled) {
             runCatching {

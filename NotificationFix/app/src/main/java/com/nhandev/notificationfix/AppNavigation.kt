@@ -132,7 +132,7 @@ fun AppRootScreen(vm: AppListViewModel) {
                             vm = vm,
                             isTablet = true,
                             onNavigateToApps = { preset ->
-                                if (preset != null) vm.selectPreset(preset) else vm.selectPreset(null)
+                                if (preset != null) vm.selectPreset(preset) else vm.showAllInstalledApps(false)
                                 currentTab = AppDestination.APPS
                             },
                             onNavigateToSettings = { currentTab = AppDestination.SETTINGS },
@@ -196,7 +196,7 @@ fun AppRootScreen(vm: AppListViewModel) {
                         vm = vm,
                         isTablet = false,
                         onNavigateToApps = { preset ->
-                            if (preset != null) vm.selectPreset(preset) else vm.selectPreset(null)
+                            if (preset != null) vm.selectPreset(preset) else vm.showAllInstalledApps(false)
                             currentTab = AppDestination.APPS
                         },
                         onNavigateToSettings = { currentTab = AppDestination.SETTINGS },

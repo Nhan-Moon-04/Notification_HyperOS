@@ -1,10 +1,14 @@
 package com.nhandev.notificationfix.domain
 
+import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import com.nhandev.notificationfix.R
 
 /**
  * Safe 1-tap system settings navigator supporting Xiaomi HyperOS (1..4),
@@ -78,6 +82,63 @@ object OemSettingsNavigator {
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { context.startActivity(market) }
         }
+    }
+
+    fun openOverlayPermission(context: Context) {
+        launchFirstAvailable(
+            context,
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                data = Uri.parse("package:${context.packageName}")
+            },
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${context.packageName}")
+            },
+        )
+    }
+
+    fun openUsageAccessSettings(context: Context) {
+        launchFirstAvailable(
+            context,
+            Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${context.packageName}")
+            },
+        )
+    }
+
+    /**
+     * One-tap system sheet on Android 13+ (API 33-37, HyperOS 4 / Lenovo ZUXOS) to pin
+     * our "Hẹn giờ ngủ" Quick Settings Tile directly to Control Center.
+     */
+    fun requestAddSleepTile(context: Context, onFeedback: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val sbm = context.getSystemService(StatusBarManager::class.java)
+            if (sbm != null) {
+                try {
+                    sbm.requestAddTileService(
+                        ComponentName(context, SleepTimerTileService::class.java),
+                        "Hẹn giờ ngủ",
+                        Icon.createWithResource(context, R.drawable.ic_tile_sleep),
+                        context.mainExecutor,
+                    ) { result ->
+                        val msg = when (result) {
+                            StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
+                                "Đã thêm nút Hẹn giờ ngủ vào Thanh điều khiển!"
+                            StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                                "Nút Hẹn giờ ngủ đã có sẵn trên Thanh điều khiển."
+                            StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED ->
+                                "Bạn đã bỏ qua thêm nút. Có thể thêm lại bất cứ lúc nào."
+                            else ->
+                                "Hãy kéo Thanh điều khiển → Sửa → thêm nút 'Hẹn giờ ngủ'."
+                        }
+                        onFeedback(msg)
+                    }
+                    return
+                } catch (_: Exception) {
+                }
+            }
+        }
+        onFeedback("Vuốt Thanh điều khiển xuống → chọn Sửa → thêm nút 'Hẹn giờ ngủ'")
     }
 
     private fun componentIntent(pkg: String, cls: String): Intent =

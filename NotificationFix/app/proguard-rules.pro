@@ -12,6 +12,10 @@
 -keep class com.nhandev.notificationfix.domain.MilletWatcherService { *; }
 -keep class com.nhandev.notificationfix.domain.BootReceiver { *; }
 -keep class com.nhandev.notificationfix.domain.WatchdogAlarmReceiver { *; }
+-keep class com.nhandev.notificationfix.domain.SleepTimerTileService { *; }
+-keep class com.nhandev.notificationfix.domain.SleepTimerReceiver { *; }
+-keep class com.nhandev.notificationfix.domain.DynamicIslandOverlayService { *; }
+-keep class com.nhandev.notificationfix.ui.SleepTimerPopupActivity { *; }
 -keep class com.nhandev.notificationfix.domain.model.** { *; }
 
 # Keep hidden Android framework reflection targets safe from warnings

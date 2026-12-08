@@ -2,10 +2,14 @@ package com.nhandev.notificationfix
 
 import com.nhandev.notificationfix.domain.FixEngine
 import com.nhandev.notificationfix.domain.ProtectedAppsStorage
+import com.nhandev.notificationfix.domain.SleepTimerManager
+import com.nhandev.notificationfix.domain.SleepTimerState
+import com.nhandev.notificationfix.domain.StatusChecker
 import com.nhandev.notificationfix.domain.model.AppStatus
 import com.nhandev.notificationfix.domain.model.WatchdogProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -77,5 +81,93 @@ class NotificationFixDomainTest {
         assertEquals(5L, WatchdogProfile.BOOST.intervalMinutes)
         assertTrue(WatchdogProfile.BOOST.enableShellDaemon)
         assertTrue(WatchdogProfile.BOOST.useExactAlarm)
+    }
+
+    @Test
+    fun `Bulk dumpsys appops parser reads User 0 accurately and ignores Xiaomi Dual Apps u999`() {
+        val sample = """
+          Uid u0a385:
+              USE_FULL_SCREEN_INTENT: mode=allow
+            Package com.zing.zalo:
+              WAKE_LOCK (allow): 
+              RUN_ANY_IN_BACKGROUND (allow): 
+              MIUIOP(10008) (allow): 
+          Uid u999a385:
+            Package com.zing.zalo:
+              MIUIOP(10008) (ignore): 
+          Uid u0a381:
+            Package com.facebook.katana:
+              WAKE_LOCK (allow): 
+              RUN_ANY_IN_BACKGROUND (allow): 
+              MIUIOP(10008) (ignore): 
+        """.trimIndent()
+
+        val parsed = StatusChecker.parseAppOpsDump(sample)
+        val zalo = parsed["com.zing.zalo"]!!
+        assertEquals(true, zalo.wakeLock)
+        assertEquals(true, zalo.runAnyInBg)
+        assertEquals(true, zalo.miuiAutoStart)
+        assertEquals(true, zalo.fullScreenIntent)
+
+        val fb = parsed["com.facebook.katana"]!!
+        assertEquals(true, fb.wakeLock)
+        assertEquals(true, fb.runAnyInBg)
+        assertEquals(false, fb.miuiAutoStart)
+    }
+
+    @Test
+    fun `SleepTimer countdown formatting handles minutes and hours cleanly`() {
+        assertEquals("00:00", SleepTimerManager.formatCountdown(0L))
+        assertEquals("09:59", SleepTimerManager.formatCountdown(599_000L))
+        assertEquals("25:00", SleepTimerManager.formatCountdown(25 * 60_000L))
+        assertEquals("1:01:01", SleepTimerManager.formatCountdown(3_661_000L))
+    }
+
+    @Test
+    fun `SleepTimer foreground parser skips NotificationFix translucent popup and detects underlying Spotify`() {
+        val dumpBehindPopup = """
+            topResumedActivity=ActivityRecord{1a2b u0 com.nhandev.notificationfix/.ui.SleepTimerPopupActivity t90}
+              * Hist #0: ActivityRecord{1a2b u0 com.nhandev.notificationfix/.ui.SleepTimerPopupActivity t90}
+              * Hist #1: ActivityRecord{3c4d u0 com.cravenet.spotpremium/com.spotify.music.MainActivity t89}
+              * Hist #2: ActivityRecord{5e6f u0 com.miui.home/.launcher.Launcher t1}
+        """.trimIndent()
+
+        assertEquals("com.cravenet.spotpremium", SleepTimerManager.parseResumedPackage(dumpBehindPopup))
+    }
+
+    @Test
+    fun `SleepTimer media session parser picks actively PLAYING app and ignores PAUSED`() {
+        val dump = """
+            package=com.ss.android.ugc.trill
+            state=PlaybackState {state=PAUSED(2), position=1200}
+            package=com.cravenet.spotpremium
+            state=PlaybackState {state=PLAYING(3), position=45000}
+        """.trimIndent()
+
+        assertEquals("com.cravenet.spotpremium", SleepTimerManager.parsePlayingMediaPackage(dump))
+
+        val pausedOnly = """
+            package=com.cravenet.spotpremium
+            state=PlaybackState {state=PAUSED(2), position=45000}
+        """.trimIndent()
+        assertNull(SleepTimerManager.parsePlayingMediaPackage(pausedOnly))
+    }
+
+    @Test
+    fun `SleepTimerState computes remaining time and clamped progress accurately`() {
+        val start = 1_000_000L
+        val total = 30 * 60_000L
+        val st = SleepTimerState(
+            isActive = true,
+            targetPackage = "com.cravenet.spotpremium",
+            targetLabel = "Spotify",
+            startTimeMillis = start,
+            endTimeMillis = start + total,
+            totalDurationMillis = total,
+        )
+        assertEquals(15 * 60_000L, st.remainingMillis(start + 15 * 60_000L))
+        assertEquals(0.5f, st.progress(start + 15 * 60_000L), 0.001f)
+        assertEquals(0L, st.remainingMillis(start + total + 5000L))
+        assertEquals(0f, st.progress(start + total + 5000L), 0.001f)
     }
 }
