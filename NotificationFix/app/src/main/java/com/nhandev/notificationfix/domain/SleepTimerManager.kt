@@ -92,15 +92,18 @@ class SleepTimerManager(
         private const val REQ_CANCEL = 3103
         private const val REQ_OPEN_POPUP = 3104
 
-        private val IGNORED_PACKAGES = setOf(
-            "com.nhandev.notificationfix",
-            "com.android.systemui",
+        private val LAUNCHER_PACKAGES = setOf(
             "com.miui.home",
             "com.zui.launcher",
             "com.android.launcher",
             "com.android.launcher3",
             "com.google.android.apps.nexuslauncher",
             "com.sec.android.app.launcher",
+        )
+
+        private val IGNORED_PACKAGES = LAUNCHER_PACKAGES + setOf(
+            "com.nhandev.notificationfix",
+            "com.android.systemui",
             "com.miui.securitycenter",
             "android",
         )
@@ -117,11 +120,21 @@ class SleepTimerManager(
             }
         }
 
+        /**
+         * Parses `dumpsys activity activities` lines in z-order.
+         * Returns the immediate foreground user app (skipping our own translucent popup),
+         * or null if the user is currently standing on a Home Launcher (so caller can
+         * smart-select the actively playing background music app first).
+         */
         internal fun parseResumedPackage(actDump: String): String? {
-            // Matches: "u0 com.ss.android.ugc.trill/com.ss.android.ugc.aweme..."
+            // Matches both single & HyperOS 4 double-space formats:
+            // "topResumedActivity=ActivityRecord{... u0 com.cravenet.spotpremium/...}"
+            // "* Hist  #0: ActivityRecord{... u0 com.ss.android.ugc.trill/...}"
             val regex = Regex("""u0\s+([a-zA-Z0-9._]+)/""")
             for (line in actDump.lineSequence()) {
                 val pkg = regex.find(line)?.groupValues?.getOrNull(1) ?: continue
+                if (pkg == "com.nhandev.notificationfix" || pkg == "com.android.systemui") continue
+                if (pkg in LAUNCHER_PACKAGES) return null
                 if (pkg !in IGNORED_PACKAGES) return pkg
             }
             return null
@@ -413,7 +426,7 @@ class SleepTimerManager(
         if (shell.hasPrivilege) {
             val script = """
                 echo '===ACT==='
-                dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity|mResumedActivity|ResumedActivity:|Hist #[0-3]:' | head -n 12
+                dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity|mResumedActivity|ResumedActivity:|Hist[[:space:]]+#[0-3]:' | head -n 12
                 echo '===MEDIA==='
                 dumpsys media_session 2>/dev/null | grep -E 'package=|state=PlaybackState' | head -n 20
             """.trimIndent()

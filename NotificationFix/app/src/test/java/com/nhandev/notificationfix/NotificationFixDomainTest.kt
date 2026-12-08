@@ -124,15 +124,22 @@ class NotificationFixDomainTest {
     }
 
     @Test
-    fun `SleepTimer foreground parser skips NotificationFix translucent popup and detects underlying Spotify`() {
+    fun `SleepTimer foreground parser skips NotificationFix translucent popup and handles HyperOS 4 double-space Hist`() {
         val dumpBehindPopup = """
             topResumedActivity=ActivityRecord{1a2b u0 com.nhandev.notificationfix/.ui.SleepTimerPopupActivity t90}
-              * Hist #0: ActivityRecord{1a2b u0 com.nhandev.notificationfix/.ui.SleepTimerPopupActivity t90}
-              * Hist #1: ActivityRecord{3c4d u0 com.cravenet.spotpremium/com.spotify.music.MainActivity t89}
-              * Hist #2: ActivityRecord{5e6f u0 com.miui.home/.launcher.Launcher t1}
+              * Hist  #0: ActivityRecord{1a2b u0 com.nhandev.notificationfix/.ui.SleepTimerPopupActivity t90}
+              * Hist  #0: ActivityRecord{3c4d u0 com.cravenet.spotpremium/com.spotify.music.MainActivity t89}
+              * Hist  #0: ActivityRecord{5e6f u0 com.miui.home/.launcher.Launcher t1}
         """.trimIndent()
 
         assertEquals("com.cravenet.spotpremium", SleepTimerManager.parseResumedPackage(dumpBehindPopup))
+
+        val onHomeLauncher = """
+            topResumedActivity=ActivityRecord{5e6f u0 com.miui.home/.launcher.Launcher t1}
+              * Hist  #0: ActivityRecord{5e6f u0 com.miui.home/.launcher.Launcher t1}
+              * Hist  #0: ActivityRecord{7a8b u0 com.ss.android.ugc.trill/.SplashActivity t88}
+        """.trimIndent()
+        assertNull(SleepTimerManager.parseResumedPackage(onHomeLauncher))
     }
 
     @Test
