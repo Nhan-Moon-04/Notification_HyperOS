@@ -12,6 +12,7 @@ import com.nhandev.notificationfix.domain.ShellExecutor
 import com.nhandev.notificationfix.domain.ShizukuHelper
 import com.nhandev.notificationfix.domain.SleepTimerManager
 import com.nhandev.notificationfix.domain.StatusChecker
+import com.nhandev.notificationfix.domain.VolumeKeySkipController
 import com.nhandev.notificationfix.domain.WatchdogAlarmReceiver
 import com.topjohnwu.superuser.Shell
 
@@ -44,6 +45,8 @@ class NotificationFixApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+
+        VolumeKeySkipController.ensureHiddenApiExemption()
 
         Shell.enableVerboseLogging = false
         Shell.setDefaultBuilder(

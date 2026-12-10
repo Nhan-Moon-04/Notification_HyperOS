@@ -90,6 +90,7 @@ dependencies {
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.libsu.core)
+    implementation(libs.hiddenapibypass)
 
     testImplementation(libs.junit)
 }

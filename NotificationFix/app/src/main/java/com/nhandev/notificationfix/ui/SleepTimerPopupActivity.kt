@@ -116,14 +116,36 @@ private fun SleepTimerPopupSheet(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var hasVolumeKeyPerm by remember { mutableStateOf(sleepTimerManager.hasVolumeKeySkipPermission()) }
+    var hasShellPriv by remember { mutableStateOf(sleepTimerManager.hasShellPrivilege()) }
+    var isGrantingVolumePerm by remember { mutableStateOf(false) }
+
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 canOverlay = Settings.canDrawOverlays(context)
+                hasVolumeKeyPerm = sleepTimerManager.hasVolumeKeySkipPermission()
+                hasShellPriv = sleepTimerManager.hasShellPrivilege()
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    val grantVolumeKeyPermission: () -> Unit = {
+        if (hasShellPriv && !isGrantingVolumePerm) {
+            isGrantingVolumePerm = true
+            scope.launch {
+                val granted = withContext(Dispatchers.IO) {
+                    sleepTimerManager.grantVolumeKeySkipPermissionNow()
+                }
+                hasVolumeKeyPerm = granted
+                hasShellPriv = sleepTimerManager.hasShellPrivilege()
+                isGrantingVolumePerm = false
+            }
+        } else if (!hasShellPriv) {
+            OemSettingsNavigator.openShizukuApp(context)
+        }
     }
 
     // Scrim backdrop — tapping outside closes popup cleanly back to Spotify/TikTok
@@ -159,9 +181,14 @@ private fun SleepTimerPopupSheet(
                 ActiveTimerContent(
                     timerState = timerState,
                     canOverlay = canOverlay,
+                    hasVolumeKeyPerm = hasVolumeKeyPerm,
+                    hasShellPriv = hasShellPriv,
+                    isGrantingVolumePerm = isGrantingVolumePerm,
                     onAddMinutes = { sleepTimerManager.addMinutes(it) },
                     onToggleIsland = { sleepTimerManager.setDynamicIslandEnabled(it) },
+                    onToggleVolumeSkip = { sleepTimerManager.setVolumeKeySkipEnabled(it) },
                     onRequestOverlay = { OemSettingsNavigator.openOverlayPermission(context) },
+                    onRequestVolumeKeyPerm = grantVolumeKeyPermission,
                     onCancel = {
                         sleepTimerManager.cancelTimer()
                         onDismiss()
@@ -179,9 +206,14 @@ private fun SleepTimerPopupSheet(
                     timerState = timerState,
                     sleepTimerManager = sleepTimerManager,
                     canOverlay = canOverlay,
+                    hasVolumeKeyPerm = hasVolumeKeyPerm,
+                    hasShellPriv = hasShellPriv,
+                    isGrantingVolumePerm = isGrantingVolumePerm,
                     loadInstalledApps = loadInstalledApps,
                     onToggleIsland = { sleepTimerManager.setDynamicIslandEnabled(it) },
+                    onToggleVolumeSkip = { sleepTimerManager.setVolumeKeySkipEnabled(it) },
                     onRequestOverlay = { OemSettingsNavigator.openOverlayPermission(context) },
+                    onRequestVolumeKeyPerm = grantVolumeKeyPermission,
                     onStart = { pkg, label, mins ->
                         sleepTimerManager.startTimer(pkg, label, mins)
                         onDismiss()
@@ -197,9 +229,14 @@ private fun SleepTimerPopupSheet(
 private fun ActiveTimerContent(
     timerState: SleepTimerState,
     canOverlay: Boolean,
+    hasVolumeKeyPerm: Boolean,
+    hasShellPriv: Boolean,
+    isGrantingVolumePerm: Boolean,
     onAddMinutes: (Int) -> Unit,
     onToggleIsland: (Boolean) -> Unit,
+    onToggleVolumeSkip: (Boolean) -> Unit,
     onRequestOverlay: () -> Unit,
+    onRequestVolumeKeyPerm: () -> Unit,
     onCancel: () -> Unit,
     onStopNow: () -> Unit,
     onDismiss: () -> Unit,
@@ -365,6 +402,16 @@ private fun ActiveTimerContent(
             onRequestOverlay = onRequestOverlay,
         )
 
+        // Hardware volume long-press skip track toggle row
+        VolumeKeySkipToggleRow(
+            enabled = timerState.volumeKeySkipEnabled,
+            hasPermission = hasVolumeKeyPerm,
+            hasShellPrivilege = hasShellPriv,
+            isGranting = isGrantingVolumePerm,
+            onToggle = onToggleVolumeSkip,
+            onRequestPermission = onRequestVolumeKeyPerm,
+        )
+
         // Extend time actions (+5m / +10m)
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -440,9 +487,14 @@ private fun SetupTimerContent(
     timerState: SleepTimerState,
     sleepTimerManager: SleepTimerManager,
     canOverlay: Boolean,
+    hasVolumeKeyPerm: Boolean,
+    hasShellPriv: Boolean,
+    isGrantingVolumePerm: Boolean,
     loadInstalledApps: suspend () -> List<AppInfo>,
     onToggleIsland: (Boolean) -> Unit,
+    onToggleVolumeSkip: (Boolean) -> Unit,
     onRequestOverlay: () -> Unit,
+    onRequestVolumeKeyPerm: () -> Unit,
     onStart: (pkg: String, label: String, minutes: Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -773,6 +825,16 @@ private fun SetupTimerContent(
             onRequestOverlay = onRequestOverlay,
         )
 
+        // Hardware volume long-press skip track toggle (ON by default)
+        VolumeKeySkipToggleRow(
+            enabled = timerState.volumeKeySkipEnabled,
+            hasPermission = hasVolumeKeyPerm,
+            hasShellPrivilege = hasShellPriv,
+            isGranting = isGrantingVolumePerm,
+            onToggle = onToggleVolumeSkip,
+            onRequestPermission = onRequestVolumeKeyPerm,
+        )
+
         // Start CTA
         val target = detectedApp
         Button(
@@ -883,6 +945,105 @@ private fun DynamicIslandToggleRow(
                     color = colors.warn,
                     fontWeight = FontWeight.Bold,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VolumeKeySkipToggleRow(
+    enabled: Boolean,
+    hasPermission: Boolean,
+    hasShellPrivilege: Boolean,
+    isGranting: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onRequestPermission: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.cardSubtle)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(19.dp),
+                )
+                Column {
+                    Text(
+                        text = "Giữ phím âm lượng để chuyển bài",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "Giữ Tăng = Next · Giữ Giảm = Lùi · Không tăng âm lượng",
+                        fontSize = 11.sp,
+                        color = colors.textSecondary,
+                    )
+                }
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = colors.primary,
+                ),
+            )
+        }
+
+        if (enabled && !hasPermission) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.warnSoft)
+                    .clickable(enabled = !isGranting) { onRequestPermission() }
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = if (hasShellPrivilege) {
+                        "Cần cấp quyền giữ phím âm lượng 1 lần (dùng cả khi tắt màn hình)"
+                    } else {
+                        "Bật Shizuku 1 lần để cấp quyền giữ phím âm lượng (sau đó tắt vẫn dùng được)"
+                    },
+                    fontSize = 11.5.sp,
+                    color = colors.warn,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                if (isGranting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.warn,
+                    )
+                } else {
+                    Text(
+                        text = if (hasShellPrivilege) "Cấp ngay" else "Mở Shizuku",
+                        fontSize = 11.5.sp,
+                        color = colors.warn,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
     }

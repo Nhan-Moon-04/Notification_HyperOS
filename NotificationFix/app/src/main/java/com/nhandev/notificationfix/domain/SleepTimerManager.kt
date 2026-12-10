@@ -38,6 +38,7 @@ data class SleepTimerState(
     val endTimeMillis: Long = 0L,
     val totalDurationMillis: Long = 0L,
     val dynamicIslandEnabled: Boolean = true,
+    val volumeKeySkipEnabled: Boolean = true,
 ) {
     fun remainingMillis(nowMillis: Long = System.currentTimeMillis()): Long {
         if (!isActive) return 0L
@@ -84,6 +85,7 @@ class SleepTimerManager(
         private const val KEY_END = "end_ms"
         private const val KEY_TOTAL = "total_ms"
         private const val KEY_ISLAND = "island_enabled"
+        private const val KEY_VOLUME_SKIP = "volume_skip_enabled"
 
         const val CHANNEL_ID = "sleep_timer_live_v1"
         const val NOTIFICATION_ID = 3001
@@ -160,6 +162,15 @@ class SleepTimerManager(
     private val _state = MutableStateFlow(loadPersistedState())
     val state: StateFlow<SleepTimerState> = _state.asStateFlow()
 
+    val volumeKeySkipController: VolumeKeySkipController = VolumeKeySkipController(
+        context = context.applicationContext,
+        shell = shell,
+        isTimerStillActive = {
+            val s = _state.value
+            s.isActive && s.volumeKeySkipEnabled && s.remainingMillis() > 0L
+        },
+    )
+
     @Volatile
     private var cachedForegroundApp: DetectedForegroundApp? = null
 
@@ -188,9 +199,13 @@ class SleepTimerManager(
         val active = sp.getBoolean(KEY_ACTIVE, false)
         val end = sp.getLong(KEY_END, 0L)
         val island = sp.getBoolean(KEY_ISLAND, true)
+        val volumeSkip = sp.getBoolean(KEY_VOLUME_SKIP, true)
         if (!active || end <= System.currentTimeMillis()) {
             if (active) clearPersistedFlags()
-            return SleepTimerState(dynamicIslandEnabled = island)
+            return SleepTimerState(
+                dynamicIslandEnabled = island,
+                volumeKeySkipEnabled = volumeSkip,
+            )
         }
         return SleepTimerState(
             isActive = true,
@@ -200,6 +215,7 @@ class SleepTimerManager(
             endTimeMillis = end,
             totalDurationMillis = sp.getLong(KEY_TOTAL, max(1L, end - System.currentTimeMillis())),
             dynamicIslandEnabled = island,
+            volumeKeySkipEnabled = volumeSkip,
         )
     }
 
@@ -212,6 +228,7 @@ class SleepTimerManager(
             .putLong(KEY_END, s.endTimeMillis)
             .putLong(KEY_TOTAL, s.totalDurationMillis)
             .putBoolean(KEY_ISLAND, s.dynamicIslandEnabled)
+            .putBoolean(KEY_VOLUME_SKIP, s.volumeKeySkipEnabled)
             .apply()
         _state.value = s
     }
@@ -227,7 +244,7 @@ class SleepTimerManager(
             .apply()
     }
 
-    /** Restores alarm/notification/island if process was killed while timer was still valid. */
+    /** Restores alarm/notification/island/volume-skip if process was killed while timer was still valid. */
     fun restoreIfActive() {
         val cur = loadPersistedState()
         _state.value = cur
@@ -237,11 +254,31 @@ class SleepTimerManager(
             if (cur.dynamicIslandEnabled && canDrawOverlay()) {
                 DynamicIslandOverlayService.start(context)
             }
+            if (cur.volumeKeySkipEnabled) {
+                volumeKeySkipController.activate()
+            } else {
+                volumeKeySkipController.deactivate()
+            }
             requestTileUpdate()
+        } else {
+            volumeKeySkipController.deactivate()
         }
     }
 
     fun canDrawOverlay(): Boolean = Settings.canDrawOverlays(context)
+
+    fun hasVolumeKeySkipPermission(): Boolean = volumeKeySkipController.hasPermission()
+
+    fun hasShellPrivilege(): Boolean = shell.hasPrivilege
+
+    fun grantVolumeKeySkipPermissionNow(): Boolean {
+        val granted = volumeKeySkipController.grantPermissionViaShell()
+        val cur = _state.value
+        if (granted && cur.isActive && cur.volumeKeySkipEnabled) {
+            volumeKeySkipController.activate(allowAsyncGrant = false)
+        }
+        return granted
+    }
 
     fun setDynamicIslandEnabled(enabled: Boolean) {
         val updated = _state.value.copy(dynamicIslandEnabled = enabled)
@@ -252,6 +289,21 @@ class SleepTimerManager(
             } else {
                 DynamicIslandOverlayService.stop(context)
             }
+        }
+    }
+
+    fun setVolumeKeySkipEnabled(enabled: Boolean) {
+        val updated = _state.value.copy(volumeKeySkipEnabled = enabled)
+        persistState(updated)
+        if (updated.isActive) {
+            if (enabled) {
+                volumeKeySkipController.activate()
+            } else {
+                volumeKeySkipController.deactivate()
+            }
+            postLiveNotification(updated)
+        } else {
+            volumeKeySkipController.deactivate()
         }
     }
 
@@ -272,6 +324,7 @@ class SleepTimerManager(
             endTimeMillis = endMs,
             totalDurationMillis = durationMs,
             dynamicIslandEnabled = _state.value.dynamicIslandEnabled,
+            volumeKeySkipEnabled = _state.value.volumeKeySkipEnabled,
         )
         persistState(next)
         scheduleExpireAlarm(endMs)
@@ -279,6 +332,11 @@ class SleepTimerManager(
 
         if (next.dynamicIslandEnabled && canDrawOverlay()) {
             DynamicIslandOverlayService.start(context)
+        }
+        if (next.volumeKeySkipEnabled) {
+            volumeKeySkipController.activate()
+        } else {
+            volumeKeySkipController.deactivate()
         }
         requestTileUpdate()
 
@@ -288,7 +346,12 @@ class SleepTimerManager(
                 appLabel = cleanLabel,
                 action = FixAction.SLEEP_TIMER_START,
                 success = true,
-                message = "Bắt đầu hẹn giờ ngủ $mins phút (khóa vào $cleanLabel)",
+                message = buildString {
+                    append("Bắt đầu hẹn giờ ngủ $mins phút (khóa vào $cleanLabel)")
+                    if (next.volumeKeySkipEnabled) {
+                        append(" · Giữ Vol+/− để chuyển bài")
+                    }
+                },
             )
         )
         return next
@@ -314,6 +377,9 @@ class SleepTimerManager(
         if (next.dynamicIslandEnabled && canDrawOverlay()) {
             DynamicIslandOverlayService.start(context)
         }
+        if (next.volumeKeySkipEnabled) {
+            volumeKeySkipController.activate()
+        }
         requestTileUpdate()
         return next
     }
@@ -323,8 +389,12 @@ class SleepTimerManager(
         cancelExpireAlarm()
         dismissLiveNotification()
         DynamicIslandOverlayService.stop(context)
+        volumeKeySkipController.deactivate()
 
-        val cleared = SleepTimerState(dynamicIslandEnabled = cur.dynamicIslandEnabled)
+        val cleared = SleepTimerState(
+            dynamicIslandEnabled = cur.dynamicIslandEnabled,
+            volumeKeySkipEnabled = cur.volumeKeySkipEnabled,
+        )
         persistState(cleared)
         requestTileUpdate()
 
@@ -350,8 +420,12 @@ class SleepTimerManager(
         cancelExpireAlarm()
         dismissLiveNotification()
         DynamicIslandOverlayService.stop(context)
+        volumeKeySkipController.deactivate()
 
-        val cleared = SleepTimerState(dynamicIslandEnabled = cur.dynamicIslandEnabled)
+        val cleared = SleepTimerState(
+            dynamicIslandEnabled = cur.dynamicIslandEnabled,
+            volumeKeySkipEnabled = cur.volumeKeySkipEnabled,
+        )
         persistState(cleared)
         requestTileUpdate()
 
@@ -578,7 +652,13 @@ class SleepTimerManager(
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile_sleep)
             .setContentTitle("Hẹn giờ ngủ · ${s.targetLabel}")
-            .setContentText("Tự động đóng ${s.targetLabel} khi hết giờ")
+            .setContentText(
+                if (s.volumeKeySkipEnabled) {
+                    "Tự đóng ${s.targetLabel} · Giữ Vol+/− để chuyển bài"
+                } else {
+                    "Tự động đóng ${s.targetLabel} khi hết giờ"
+                }
+            )
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)

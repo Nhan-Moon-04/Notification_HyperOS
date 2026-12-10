@@ -238,6 +238,10 @@ class AppListViewModel(
         container.sleepTimerManager.setDynamicIslandEnabled(enabled)
     }
 
+    fun setVolumeKeySkipEnabled(enabled: Boolean) {
+        container.sleepTimerManager.setVolumeKeySkipEnabled(enabled)
+    }
+
     private fun showBanner(message: String, isError: Boolean = false) {
         _uiState.value = _uiState.value.copy(bannerMessage = message, bannerIsError = isError)
     }

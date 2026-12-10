@@ -19,5 +19,9 @@
 -keep class com.nhandev.notificationfix.domain.model.** { *; }
 
 # Keep hidden Android framework reflection targets safe from warnings
+-keep class org.lsposed.hiddenapibypass.** { *; }
+-dontwarn org.lsposed.hiddenapibypass.**
+-dontwarn sun.misc.Unsafe
 -dontwarn android.os.SystemProperties
 -dontwarn android.app.NotificationManager
+-dontwarn android.media.session.MediaSessionManager$OnVolumeKeyLongPressListener

@@ -5,6 +5,7 @@ compose-bom = "2025.02.00"
 lifecycle = "2.8.7"
 shizuku = "13.1.5"
 libsu = "5.2.2"
+hiddenapibypass = "6.1"
 
 [libraries]
 # Compose (lean Material 3 stack)
@@ -27,6 +28,7 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
 libsu-core = { group = "com.github.topjohnwu.libsu", name = "core", version.ref = "libsu" }
+hiddenapibypass = { group = "org.lsposed.hiddenapibypass", name = "hiddenapibypass", version.ref = "hiddenapibypass" }
 
 # Unit Testing
 junit = { group = "junit", name = "junit", version = "4.13.2" }

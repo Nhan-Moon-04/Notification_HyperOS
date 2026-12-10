@@ -888,9 +888,13 @@ private fun SleepTimerHomeCard(
                     )
                     Text(
                         text = if (timerState.isActive) {
-                            "Đang khóa vào ${timerState.targetLabel}"
+                            if (timerState.volumeKeySkipEnabled) {
+                                "Đang khóa vào ${timerState.targetLabel} · Giữ Vol+/− chuyển bài"
+                            } else {
+                                "Đang khóa vào ${timerState.targetLabel}"
+                            }
                         } else {
-                            "Nút Toggle nhanh · Tự tắt Spotify / TikTok"
+                            "Nút Toggle nhanh · Tự tắt Spotify / YouTube"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         fontSize = 12.sp,
@@ -994,7 +998,7 @@ private fun SleepTimerHomeCard(
             }
         } else {
             Text(
-                text = "Kéo Thanh điều khiển để hẹn tắt ứng dụng đang nghe nhạc (10p, 30p, 1h, 2h hoặc tùy chọn phút). Chỉ đóng đúng app đã chọn dù bạn chuyển sang app khác.",
+                text = "Kéo Thanh điều khiển để hẹn tắt ứng dụng đang nghe nhạc (10p, 30p, 1h, 2h hoặc tùy chọn phút). Mặc định hỗ trợ giữ phím Tăng/Giảm âm lượng để Next/Lùi bài mà không đổi âm lượng.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary,
             )

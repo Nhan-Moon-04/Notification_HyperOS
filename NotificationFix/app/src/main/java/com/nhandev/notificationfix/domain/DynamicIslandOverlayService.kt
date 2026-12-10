@@ -560,8 +560,13 @@ class DynamicIslandOverlayService : Service() {
     }
 
     private fun bindStateMetadata(state: SleepTimerState) {
+        val label = state.targetLabel.ifBlank { "ứng dụng" }
         expandedTitle?.text = state.targetLabel.ifBlank { "Hẹn giờ ngủ" }
-        expandedSubtitle?.text = "Khóa vào ${state.targetLabel.ifBlank { "ứng dụng" }} · Tự đóng khi hết giờ"
+        expandedSubtitle?.text = if (state.volumeKeySkipEnabled) {
+            "Khóa $label · Giữ Vol+/− để chuyển bài"
+        } else {
+            "Khóa vào $label · Tự đóng khi hết giờ"
+        }
 
         if (state.targetPackage.isNotBlank() && state.targetPackage != currentIconPkg) {
             currentIconPkg = state.targetPackage

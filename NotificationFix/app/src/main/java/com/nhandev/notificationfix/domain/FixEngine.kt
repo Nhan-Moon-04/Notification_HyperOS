@@ -440,6 +440,7 @@ class FixEngine(
         cmds += "cmd appops set $SELF_PACKAGE SYSTEM_ALERT_WINDOW allow 2>/dev/null"
         cmds += "cmd appops set $SELF_PACKAGE GET_USAGE_STATS allow 2>/dev/null"
         cmds += "cmd appops set $SELF_PACKAGE POST_PROMOTED_NOTIFICATIONS allow 2>/dev/null"
+        cmds += "pm grant $SELF_PACKAGE ${VolumeKeySkipController.PERMISSION_VOLUME_LONG_PRESS} 2>/dev/null"
         cmds += "cmd notification set_notification_channel_importance $SELF_PACKAGE millet_watcher_silent_v2 1 2>/dev/null"
 
         shell.runBatch(cmds, timeoutSec = 15L)

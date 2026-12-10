@@ -5,6 +5,8 @@ import com.nhandev.notificationfix.domain.ProtectedAppsStorage
 import com.nhandev.notificationfix.domain.SleepTimerManager
 import com.nhandev.notificationfix.domain.SleepTimerState
 import com.nhandev.notificationfix.domain.StatusChecker
+import com.nhandev.notificationfix.domain.VolumeKeyGestureTracker
+import com.nhandev.notificationfix.domain.VolumeLongPressAction
 import com.nhandev.notificationfix.domain.model.AppStatus
 import com.nhandev.notificationfix.domain.model.WatchdogProfile
 import org.junit.Assert.assertEquals
@@ -176,5 +178,118 @@ class NotificationFixDomainTest {
         assertEquals(0.5f, st.progress(start + 15 * 60_000L), 0.001f)
         assertEquals(0L, st.remainingMillis(start + total + 5000L))
         assertEquals(0f, st.progress(start + total + 5000L), 0.001f)
+        assertTrue(st.volumeKeySkipEnabled)
+    }
+
+    @Test
+    fun `VolumeKeyGestureTracker triggers Next on VolUp hold once and ignores repeats and release`() {
+        val tracker = VolumeKeyGestureTracker(minTriggerIntervalMs = 350L)
+
+        // Initial long-press down fires NEXT
+        assertEquals(
+            VolumeLongPressAction.NEXT,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_DOWN,
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                downTime = 10_000L,
+                nowMs = 10_400L,
+            ),
+        )
+        // Repeat ACTION_DOWN events with same downTime must NOT double-skip
+        assertEquals(
+            VolumeLongPressAction.NONE,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_DOWN,
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                downTime = 10_000L,
+                nowMs = 10_900L,
+            ),
+        )
+        // Releasing the key (ACTION_UP) must NOT skip again
+        assertEquals(
+            VolumeLongPressAction.NONE,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_UP,
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                downTime = 10_000L,
+                nowMs = 11_100L,
+            ),
+        )
+
+        // A new separate hold on Vol- after cooldown triggers PREVIOUS
+        assertEquals(
+            VolumeLongPressAction.PREVIOUS,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_DOWN,
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_DOWN,
+                downTime = 12_000L,
+                nowMs = 12_400L,
+            ),
+        )
+        assertEquals(
+            VolumeLongPressAction.NONE,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_UP,
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_DOWN,
+                downTime = 12_000L,
+                nowMs = 12_700L,
+            ),
+        )
+    }
+
+    @Test
+    fun `VolumeKeyGestureTracker enforces bounce cooldown and ignores non-volume keys`() {
+        val tracker = VolumeKeyGestureTracker(minTriggerIntervalMs = 350L)
+
+        // Non-volume key (e.g. VOLUME_MUTE = 164) is ignored
+        assertEquals(
+            VolumeLongPressAction.NONE,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_DOWN,
+                keyCode = 164,
+                downTime = 1_000L,
+                nowMs = 1_400L,
+            ),
+        )
+
+        // First hold succeeds
+        assertEquals(
+            VolumeLongPressAction.NEXT,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_DOWN,
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                downTime = 2_000L,
+                nowMs = 2_400L,
+            ),
+        )
+        tracker.onKeyEvent(
+            action = VolumeKeyGestureTracker.ACTION_UP,
+            keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+            downTime = 2_000L,
+            nowMs = 2_500L,
+        )
+
+        // Rapid bounce within 350ms is suppressed
+        assertEquals(
+            VolumeLongPressAction.NONE,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_DOWN,
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                downTime = 2_550L,
+                nowMs = 2_600L,
+            ),
+        )
+
+        // Reset allows immediate next hold
+        tracker.reset()
+        assertEquals(
+            VolumeLongPressAction.PREVIOUS,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_DOWN,
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_DOWN,
+                downTime = 2_650L,
+                nowMs = 2_700L,
+            ),
+        )
     }
 }
