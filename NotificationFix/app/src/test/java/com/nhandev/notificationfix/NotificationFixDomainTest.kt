@@ -1,5 +1,7 @@
 package com.nhandev.notificationfix
 
+import com.nhandev.notificationfix.domain.EvdevVolumeEvent
+import com.nhandev.notificationfix.domain.EvdevVolumeParser
 import com.nhandev.notificationfix.domain.FixEngine
 import com.nhandev.notificationfix.domain.ProtectedAppsStorage
 import com.nhandev.notificationfix.domain.SleepTimerManager
@@ -291,5 +293,110 @@ class NotificationFixDomainTest {
                 nowMs = 2_700L,
             ),
         )
+    }
+
+    @Test
+    fun `VolumeKeyGestureTracker recovers across consecutive screen-off holds even if ACTION_UP is dropped`() {
+        val tracker = VolumeKeyGestureTracker(
+            minTriggerIntervalMs = 250L,
+            staleHoldTimeoutMs = 1_200L,
+        )
+
+        // Hold #1 with synthetic downTime = 0 (and NO ACTION_UP delivered!)
+        assertEquals(
+            VolumeLongPressAction.NEXT,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_DOWN,
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                downTime = 0L,
+                nowMs = 50_000L,
+            ),
+        )
+        // Repeat 200ms later during same hold is still suppressed
+        assertEquals(
+            VolumeLongPressAction.NONE,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_DOWN,
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                downTime = 0L,
+                nowMs = 50_200L,
+            ),
+        )
+        // Hold #2 two seconds later (even without ACTION_UP) must succeed via staleHoldTimeoutMs
+        assertEquals(
+            VolumeLongPressAction.NEXT,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_DOWN,
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                downTime = 0L,
+                nowMs = 52_500L,
+            ),
+        )
+        // Hold #3 with distinct downTime after normal ACTION_UP triggers immediately after 250ms
+        tracker.onKeyEvent(
+            action = VolumeKeyGestureTracker.ACTION_UP,
+            keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+            downTime = 0L,
+            nowMs = 52_600L,
+        )
+        assertEquals(
+            VolumeLongPressAction.NEXT,
+            tracker.onKeyEvent(
+                action = VolumeKeyGestureTracker.ACTION_DOWN,
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                downTime = 53_000L,
+                nowMs = 53_400L,
+            ),
+        )
+    }
+
+    @Test
+    fun `EvdevVolumeParser discovers split HyperOS volume evdev nodes and ignores touchscreen or power`() {
+        val sample = """
+            add device 7: /dev/input/event3
+              name:     "pmic_resin"
+              events:
+                KEY (0001): KEY_VOLUMEDOWN
+            add device 8: /dev/input/event2
+              name:     "pmic_pwrkey"
+              events:
+                KEY (0001): KEY_POWER
+            add device 9: /dev/input/event7
+              name:     "Xiaomi_Touch_Input_0"
+              events:
+                ABS (0003): 0035  : value 0, min 0, max 1220
+            add device 10: /dev/input/event0
+              name:     "gpio-keys"
+              events:
+                KEY (0001): KEY_VOLUMEUP
+        """.trimIndent()
+
+        assertEquals(
+            listOf("/dev/input/event3", "/dev/input/event0"),
+            EvdevVolumeParser.parseVolumeKeyDevicePaths(sample),
+        )
+    }
+
+    @Test
+    fun `EvdevVolumeParser parses labeled and hex getevent volume lines and ignores repeats or syn`() {
+        assertEquals(
+            EvdevVolumeEvent(VolumeKeyGestureTracker.KEYCODE_VOLUME_UP, isDown = true),
+            EvdevVolumeParser.parseGetEventLine("EV_KEY       KEY_VOLUMEUP         DOWN                "),
+        )
+        assertEquals(
+            EvdevVolumeEvent(VolumeKeyGestureTracker.KEYCODE_VOLUME_UP, isDown = false),
+            EvdevVolumeParser.parseGetEventLine("EV_KEY       KEY_VOLUMEUP         UP                  "),
+        )
+        assertEquals(
+            EvdevVolumeEvent(VolumeKeyGestureTracker.KEYCODE_VOLUME_DOWN, isDown = true),
+            EvdevVolumeParser.parseGetEventLine("/dev/input/event3: EV_KEY KEY_VOLUMEDOWN DOWN"),
+        )
+        assertEquals(
+            EvdevVolumeEvent(VolumeKeyGestureTracker.KEYCODE_VOLUME_DOWN, isDown = false),
+            EvdevVolumeParser.parseGetEventLine("0001 0072 00000000"),
+        )
+        assertNull(EvdevVolumeParser.parseGetEventLine("EV_KEY       KEY_VOLUMEUP         REPEAT"))
+        assertNull(EvdevVolumeParser.parseGetEventLine("EV_SYN       SYN_REPORT           00000000"))
+        assertNull(EvdevVolumeParser.parseGetEventLine("EV_KEY       KEY_POWER            DOWN"))
     }
 }

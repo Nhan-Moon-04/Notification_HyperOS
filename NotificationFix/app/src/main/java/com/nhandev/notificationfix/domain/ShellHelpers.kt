@@ -115,6 +115,24 @@ class ShizukuHelper {
             }
         }
     }
+
+    /** Spawns a long-running streaming process (e.g. `getevent -ql /dev/input/event0`) without a subshell wrapper. */
+    fun startProcess(cmd: Array<String>): Process? {
+        if (!hasPermission) return null
+        return try {
+            val newProcessMethod = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java,
+            )
+            newProcessMethod.isAccessible = true
+            newProcessMethod.invoke(null, cmd, null, "/") as ShizukuRemoteProcess
+        } catch (e: Exception) {
+            Log.w("ShizukuShell", "startProcess failed: ${(e.cause ?: e).message}")
+            null
+        }
+    }
 }
 
 /**
@@ -140,6 +158,19 @@ class RootHelper {
             )
         } catch (e: Exception) {
             ShellResult(false, "", e.message ?: "Root shell error")
+        }
+    }
+
+    fun startProcess(cmd: Array<String>): Process? {
+        if (!isAvailable) return null
+        return try {
+            val escaped = cmd.joinToString(" ") { arg ->
+                "'" + arg.replace("'", "'\\''") + "'"
+            }
+            ProcessBuilder("su", "-c", "exec $escaped").start()
+        } catch (e: Exception) {
+            Log.w("RootShell", "startProcess failed: ${e.message}")
+            null
         }
     }
 }
@@ -171,5 +202,11 @@ class ShellExecutor(
     fun runBatch(commands: List<String>, timeoutSec: Long = 15L): ShellResult {
         if (commands.isEmpty()) return ShellResult(true, "")
         return run(commands.joinToString("\n"), timeoutSec)
+    }
+
+    fun startProcess(cmd: Array<String>): Process? = when {
+        shizuku.hasPermission -> shizuku.startProcess(cmd)
+        root.isAvailable -> root.startProcess(cmd)
+        else -> null
     }
 }

@@ -298,7 +298,11 @@ class MilletWatcherService : Service() {
             if (container.shell.hasPrivilege) {
                 if (profile.supportsGreezer) {
                     val pushPkgs = container.fixEngine.getInstalledPushCorePackages()
-                    val cmds = mutableListOf("dumpsys greezer IM GMS disable 2>/dev/null")
+                    val cmds = mutableListOf(
+                        "dumpsys greezer IM GMS disable 2>/dev/null",
+                        "dumpsys greezer IM APP disable ${FixEngine.SELF_PACKAGE} 2>/dev/null",
+                        "dumpsys greezer LM add ${FixEngine.SELF_PACKAGE} 2>/dev/null",
+                    )
                     for (p in pushPkgs) {
                         cmds += "dumpsys greezer LM add $p 2>/dev/null"
                     }

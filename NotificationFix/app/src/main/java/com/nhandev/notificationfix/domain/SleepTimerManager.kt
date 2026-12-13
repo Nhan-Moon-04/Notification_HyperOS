@@ -169,6 +169,7 @@ class SleepTimerManager(
             val s = _state.value
             s.isActive && s.volumeKeySkipEnabled && s.remainingMillis() > 0L
         },
+        remainingMillisProvider = { _state.value.remainingMillis() },
     )
 
     @Volatile
@@ -335,6 +336,7 @@ class SleepTimerManager(
         }
         if (next.volumeKeySkipEnabled) {
             volumeKeySkipController.activate()
+            volumeKeySkipController.refreshWakeLockTimeout()
         } else {
             volumeKeySkipController.deactivate()
         }
@@ -379,6 +381,7 @@ class SleepTimerManager(
         }
         if (next.volumeKeySkipEnabled) {
             volumeKeySkipController.activate()
+            volumeKeySkipController.refreshWakeLockTimeout()
         }
         requestTileUpdate()
         return next
