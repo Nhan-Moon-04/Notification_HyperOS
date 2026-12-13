@@ -399,4 +399,59 @@ class NotificationFixDomainTest {
         assertNull(EvdevVolumeParser.parseGetEventLine("EV_SYN       SYN_REPORT           00000000"))
         assertNull(EvdevVolumeParser.parseGetEventLine("EV_KEY       KEY_POWER            DOWN"))
     }
+
+    @Test
+    fun `EvdevVolumeParser restores both HyperOS 150-step (+10) and stock 15-step (+1) volume flushes`() {
+        // HyperOS 4 150-step scale (110 -> 120 on Vol+ release, 130 -> 120 on Vol- release)
+        assertTrue(
+            EvdevVolumeParser.shouldRestoreScreenOffVolume(
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                baselineVol = 110,
+                currentVol = 120,
+                maxVol = 150,
+            ),
+        )
+        assertTrue(
+            EvdevVolumeParser.shouldRestoreScreenOffVolume(
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_DOWN,
+                baselineVol = 130,
+                currentVol = 120,
+                maxVol = 150,
+            ),
+        )
+        // Standard AOSP 15-step scale (8 -> 9 on Vol+ release, 8 -> 7 on Vol- release)
+        assertTrue(
+            EvdevVolumeParser.shouldRestoreScreenOffVolume(
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                baselineVol = 8,
+                currentVol = 9,
+                maxVol = 15,
+            ),
+        )
+        assertTrue(
+            EvdevVolumeParser.shouldRestoreScreenOffVolume(
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_DOWN,
+                baselineVol = 8,
+                currentVol = 7,
+                maxVol = 15,
+            ),
+        )
+        // Wrong direction or unchanged volume must NOT be overwritten
+        assertFalse(
+            EvdevVolumeParser.shouldRestoreScreenOffVolume(
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                baselineVol = 110,
+                currentVol = 110,
+                maxVol = 150,
+            ),
+        )
+        assertFalse(
+            EvdevVolumeParser.shouldRestoreScreenOffVolume(
+                keyCode = VolumeKeyGestureTracker.KEYCODE_VOLUME_UP,
+                baselineVol = 110,
+                currentVol = 100,
+                maxVol = 150,
+            ),
+        )
+    }
 }

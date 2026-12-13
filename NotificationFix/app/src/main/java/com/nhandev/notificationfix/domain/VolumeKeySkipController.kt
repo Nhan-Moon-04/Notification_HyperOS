@@ -122,6 +122,27 @@ internal object EvdevVolumeParser {
 
         return EvdevVolumeEvent(keyCode = keyCode, isDown = isDown)
     }
+
+    /**
+     * Checks whether `currentVol` shifted by a single hardware volume step in the pressed key's
+     * direction. Handles both standard Android 15-step (`±1`) and Xiaomi HyperOS 150-step (`±10`).
+     */
+    fun shouldRestoreScreenOffVolume(
+        keyCode: Int,
+        baselineVol: Int,
+        currentVol: Int,
+        maxVol: Int,
+    ): Boolean {
+        if (baselineVol < 0 || currentVol == baselineVol) return false
+        val maxSingleStep = (maxVol / 5).coerceAtLeast(2)
+        return when (keyCode) {
+            VolumeKeyGestureTracker.KEYCODE_VOLUME_UP ->
+                currentVol > baselineVol && (currentVol - baselineVol) <= maxSingleStep
+            VolumeKeyGestureTracker.KEYCODE_VOLUME_DOWN ->
+                currentVol < baselineVol && (baselineVol - currentVol) <= maxSingleStep
+            else -> false
+        }
+    }
 }
 
 /**
@@ -691,8 +712,9 @@ class VolumeKeySkipController(
 
     /**
      * When AOD is off on HyperOS 4, `MediaSessionService` flushes its buffered `mInitialDownVolumeKeyEvent`
-     * as a ±1 music volume step on `ACTION_UP`. We revert ONLY that exact ±1 delta silently (`flags = 0`)
-     * within ~35ms so holding Vol+/Vol− across unlimited skips never shifts volume.
+     * as a single music volume step on `ACTION_UP` (±1 on stock Android, ±10 on HyperOS 150-step scale).
+     * We revert ONLY that single-step shift silently (`flags = 0`) within ~35ms so holding Vol+/Vol−
+     * across unlimited skips never drifts volume.
      */
     private fun scheduleSilentVolumeRestoreLocked(
         handler: Handler,
@@ -700,13 +722,14 @@ class VolumeKeySkipController(
         keyCode: Int,
         baselineVol: Int,
     ) {
-        val delta = if (keyCode == VolumeKeyGestureTracker.KEYCODE_VOLUME_UP) 1 else -1
-        val expectedFlushedVol = baselineVol + delta
+        val maxVol = runCatching {
+            audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        }.getOrDefault(15)
 
         val restoreOnce: () -> Unit = {
             runCatching {
                 val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                if (current == expectedFlushedVol) {
+                if (EvdevVolumeParser.shouldRestoreScreenOffVolume(keyCode, baselineVol, current, maxVol)) {
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, baselineVol, 0)
                     Log.d(TAG, "Restored screen-off volume $current -> $baselineVol (silent)")
                 }
